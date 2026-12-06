@@ -1,8 +1,6 @@
 ---
 name: transcribe
 description: Transcribe an audio or video file using whisper.cpp and return metadata, timestamped words, and spoken analysis
-agent: transcriber
-subtask: true
 ---
 Transcribe the specified audio or video file: "$ARGUMENTS"
 

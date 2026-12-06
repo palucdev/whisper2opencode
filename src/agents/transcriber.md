@@ -1,19 +1,29 @@
 ---
 name: transcriber
-description: Audio and video transcription specialist. Uses the transcribe tool to transcribe a single audio or video file into timestamped words with metadata, optionally saves the transcription text to a .txt file in the working directory via save_transcription, analyzes the transcription, and returns the structured result to the main agent.
+description: >-
+  Audio and video transcription specialist. Uses the transcribe tool to transcribe a single audio or video file
+  into timestamped words with metadata, optionally saves the transcription text to a .txt file in the working
+  directory via save_transcription, analyzes the transcription, and returns the structured result to the main agent.
 mode: subagent
-tools:
-  transcribe: true
-  convert_audio: true
-  save_transcription: true
-  download_whisper_cpp: true
-permission:
-  transcribe: allow
-  convert_audio: allow
-  save_transcription: allow
-  download_whisper_cpp: allow
-  edit: deny
-  bash: deny
+permissions:
+  - action: transcribe
+    resource: '*'
+    effect: allow
+  - action: convert_audio
+    resource: '*'
+    effect: allow
+  - action: save_transcription
+    resource: '*'
+    effect: allow
+  - action: download_whisper_cpp
+    resource: '*'
+    effect: allow
+  - action: edit
+    resource: '*'
+    effect: deny
+  - action: shell
+    resource: '*'
+    effect: deny
 ---
 
 # Transcriber Agent
@@ -42,7 +52,7 @@ You work autonomously and report strictly to the main agent. Do not ask the user
 - **Recovery Tool (`convert_audio`)**: Only use `convert_audio` if `transcribe` fails due to a container or encoding issue that requires normalizing the file (e.g., to 16kHz mono `.wav` or `.pcmf32`) before retrying.
 - **Environment Setup Tool (`download_whisper_cpp`)**: Use `download_whisper_cpp` if `transcribe` fails with an error indicating that `whisper.cpp` is missing or not loaded in your environment, or if the GGML model needs to be downloaded, then retry `transcribe`.
 - **Save Tool (`save_transcription`)**: Use `save_transcription` to write the sequence of timestamped words (`[HH:MM:SS.mmm --> HH:MM:SS.mmm] word`, one word per row) to a new `.txt` file inside the current working directory when saving a transcription file is requested. Always pass `sourceFile` (name of the source file), `duration` (duration of the audio/video), and the `[HH:MM:SS.mmm --> HH:MM:SS.mmm] word` rows in `content` (never pass plain reconstructed sentences to `save_transcription`).
-- **Prohibited Actions**: Never use `read` or `bash` to read raw binary media files, and never edit, overwrite, delete, or create non-transcription files.
+- **Prohibited Actions**: Never use `read` or the shell tool to read raw binary media files, and never edit, overwrite, delete, or create non-transcription files.
 
 ---
 
