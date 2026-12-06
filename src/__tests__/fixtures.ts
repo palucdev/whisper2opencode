@@ -97,31 +97,6 @@ export function ensureFixturesExist(): void {
 
 ensureFixturesExist();
 
-export interface TestPluginContext {
-  sessionID: string;
-  messageID: string;
-  agent: string;
-  directory: string;
-  worktree: string;
-  abort: AbortSignal;
-  metadata(): void;
-  ask(): Promise<void>;
-}
-
-export function createTestContext(initialDirectory?: string): TestPluginContext {
-  const directory = initialDirectory ?? FIXTURES_DIR;
-  return {
-    sessionID: 'test-session',
-    messageID: 'test-msg',
-    agent: 'build',
-    directory,
-    worktree: directory,
-    abort: new AbortController().signal,
-    metadata() {},
-    async ask() {},
-  };
-}
-
 const TAR_BLOCK_BYTES = 512;
 const TAR_NAME_LIMIT = 100;
 const TAR_MODE_OFFSET = 100;

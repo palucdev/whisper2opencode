@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { download_whisper_cpp } from '../../tools/download-whisper-cpp.js';
+import { createDownloadWhisperTool } from '../../tools/download-whisper-cpp.js';
 import type { DownloadWhisperOptions } from '../../types/whisper-types.js';
 import * as downloadWhisperModule from '../../utils/download-whisper.js';
-import { createTestContext } from '../fixtures.js';
+import { createTestExecutorContext, createTestPluginContext } from '../plugin-context.js';
 
 const TEST_ROOT = path.join(process.cwd(), 'node_modules', '.test-scratch', 'tool-download-whisper-cpp');
 
@@ -30,10 +30,13 @@ afterEach(() => {
 });
 
 describe('download_whisper_cpp tool', () => {
-  test('exposes setup arguments', () => {
-    expect(download_whisper_cpp.args.modelName).toBeDefined();
-    expect(download_whisper_cpp.args.skipModel).toBeDefined();
-    expect(download_whisper_cpp.args.directory).toBeDefined();
+  test('exposes setup arguments in its JSON Schema input', () => {
+    const tool = createDownloadWhisperTool(createTestPluginContext());
+    const properties = (tool.input.properties ?? {}) as Record<string, unknown>;
+
+    expect(properties.modelName).toBeDefined();
+    expect(properties.skipModel).toBeDefined();
+    expect(properties.directory).toBeDefined();
   });
 
   test('passes explicit options to downloadWhisperSetup', async () => {
@@ -41,13 +44,11 @@ describe('download_whisper_cpp tool', () => {
     const setupSpy = mockSetup((options) => (capturedOptions = options));
 
     try {
+      const tool = createDownloadWhisperTool(createTestPluginContext({ directory: TEST_ROOT }));
       const customDirectory = path.join(TEST_ROOT, 'custom-workspace');
-      const output = await download_whisper_cpp.execute(
-        { modelName: 'tiny.en', skipModel: true, directory: customDirectory },
-        createTestContext(TEST_ROOT),
-      );
+      const result = await tool.execute({ modelName: 'tiny.en', skipModel: true, directory: customDirectory }, createTestExecutorContext());
 
-      expect(output).toBe('Mock setup completed successfully.');
+      expect(result.content).toBe('Mock setup completed successfully.');
       expect(capturedOptions).toMatchObject({
         modelName: 'tiny.en',
         skipModel: true,
@@ -58,12 +59,13 @@ describe('download_whisper_cpp tool', () => {
     }
   });
 
-  test('defaults the directory to the plugin context', async () => {
+  test('defaults the directory to the session working directory', async () => {
     let capturedOptions: DownloadWhisperOptions | undefined;
     const setupSpy = mockSetup((options) => (capturedOptions = options));
 
     try {
-      await download_whisper_cpp.execute({}, createTestContext(TEST_ROOT));
+      const tool = createDownloadWhisperTool(createTestPluginContext({ directory: TEST_ROOT }));
+      await tool.execute({}, createTestExecutorContext());
       expect(capturedOptions?.directory).toBe(TEST_ROOT);
     } finally {
       setupSpy.mockRestore();

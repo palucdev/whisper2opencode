@@ -1,25 +1,39 @@
-import { tool } from '@opencode-ai/plugin';
+import type { SessionDirectorySource, ToolExecutionContext } from '../types/plugin-types.js';
 import { downloadWhisperSetup } from '../utils/download-whisper.js';
+import { resolveSessionDirectory } from '../utils/session-directory.js';
 
-export const download_whisper_cpp = tool({
+interface DownloadWhisperToolInput {
+  modelName?: string;
+  skipModel?: boolean;
+  directory?: string;
+}
+
+export const createDownloadWhisperTool = (pluginContext: SessionDirectorySource) => ({
+  name: 'download_whisper_cpp',
   description:
     'Download and set up whisper.cpp and speech recognition models for the current environment. Automatically installs the whisper.cpp package via bun and downloads the default GGML speech model into cache. Use this tool whenever transcription fails because whisper.cpp is missing, not found, or could not be loaded in your environment.',
-  args: {
-    modelName: tool.schema
-      .string()
-      .optional()
-      .describe(
-        "GGML model name to download into cache (default: 'base.en', options include 'tiny.en', 'tiny', 'base.en', 'base', 'small.en', 'small')",
-      ),
-    skipModel: tool.schema.boolean().optional().describe('Whether to skip downloading the GGML speech model (default: false)'),
-    directory: tool.schema.string().optional().describe('Target directory for installation (default: current working directory)'),
+  input: {
+    type: 'object',
+    properties: {
+      modelName: {
+        type: 'string',
+        description:
+          "GGML model name to download into cache (default: 'base.en', options include 'tiny.en', 'tiny', 'base.en', 'base', 'small.en', 'small')",
+      },
+      skipModel: { type: 'boolean', description: 'Whether to skip downloading the GGML speech model (default: false)' },
+      directory: { type: 'string', description: 'Target directory for installation (default: current working directory)' },
+    },
+    required: [],
+    additionalProperties: false,
   },
-  async execute(toolArguments, context) {
+  async execute(input: unknown, context: ToolExecutionContext) {
+    const toolArguments = input as DownloadWhisperToolInput;
+    const directory = toolArguments.directory ?? (await resolveSessionDirectory(pluginContext, context.sessionID));
     const result = await downloadWhisperSetup({
       modelName: toolArguments.modelName,
       skipModel: toolArguments.skipModel,
-      directory: toolArguments.directory ?? context.directory,
+      directory,
     });
-    return result.summary;
+    return { content: result.summary };
   },
 });

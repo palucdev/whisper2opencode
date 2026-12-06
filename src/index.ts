@@ -1,48 +1,34 @@
 // Whisper2OpenCode Plugin
-// Registers transcription tools, skills, commands, and agents via OpenCode's JS event system.
+// Registers transcription tools, skills, commands, agents, and permission rules
+// via OpenCode's v2 plugin API (domain transforms).
 
-import type { Hooks, Plugin } from '@opencode-ai/plugin';
+import { Plugin } from '@opencode/plugin';
 
-import { configureAgents } from './configuration/agents-config.js';
-import { configureCommands } from './configuration/commands-config.js';
-import { configureSkills } from './configuration/skills-config.js';
-import { convert_audio } from './tools/convert-audio.js';
-import { download_whisper_cpp } from './tools/download-whisper-cpp.js';
-import { save_transcription } from './tools/save-transcription.js';
-import { transcribe } from './tools/transcribe.js';
-import { HookEvent } from './types/hook-types.js';
-import type { OpenCodeConfig } from './types/opencode-types.js';
+import { registerAgents } from './configuration/agents-config.js';
+import { registerCommands } from './configuration/commands-config.js';
+import { registerPermissions } from './configuration/permissions-config.js';
+import { registerSkills } from './configuration/skills-config.js';
+import { registerTools } from './configuration/tools-config.js';
 import { PLUGIN_VERSION } from './utils/plugin-info.js';
 import { clearTranscriptionCache } from './utils/transcribe.js';
 
-// Only the plugin factory method should be exported from this file due to OpenCode plugin handling
+// Only the plugin definition should be exported from this file due to OpenCode plugin handling
 
-const WhisperPlugin = (async (): Promise<Hooks> => {
-  const hooks: Hooks = {
-    tool: {
-      transcribe,
-      convert_audio,
-      save_transcription,
-      download_whisper_cpp,
-    },
-    // Register whisper2opencode's skills, commands, and agents so OpenCode discovers
-    // them without requiring manual config file edits.
-    [HookEvent.Config]: async (config: unknown) => {
-      console.log(`[whisper2opencode] Starting plugin installation (v${PLUGIN_VERSION})...`);
-      const typedConfig = config as OpenCodeConfig;
+export default Plugin.define({
+  id: 'whisper2opencode',
+  async setup(context) {
+    console.log(`[whisper2opencode] Starting plugin installation (v${PLUGIN_VERSION})...`);
 
-      configureSkills(typedConfig);
-      configureCommands(typedConfig);
-      configureAgents(typedConfig);
+    // Self-install skills, commands, agents, tools, and permission rules so OpenCode
+    // discovers them without requiring manual config file edits.
+    await registerTools(context);
+    await registerAgents(context);
+    await registerCommands(context);
+    await registerSkills(context);
+    await registerPermissions(context);
 
-      console.log(`[whisper2opencode] Plugin installation completed successfully (v${PLUGIN_VERSION}).`);
-    },
-    dispose: async () => {
-      clearTranscriptionCache();
-    },
-  };
-
-  return hooks;
-}) satisfies Plugin;
-
-export default WhisperPlugin;
+    console.log(`[whisper2opencode] Plugin installation completed successfully (v${PLUGIN_VERSION}).`);
+    // Replaces the V1 dispose hook: clears the transcription cache when the plugin unloads.
+    return clearTranscriptionCache;
+  },
+});
