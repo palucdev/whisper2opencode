@@ -2,4 +2,7 @@
 coverage = true
 coverageReporter = ["text", "lcov"]
 coverageThreshold = 0.8
-coveragePathIgnorePatterns = ["dist/**/*", "src/__tests__/**/*"]
+# The worker pair (whisper-worker.ts, whisper-worker-runner.ts) runs real whisper.cpp inference in
+# a worker thread; it is validated by the manual incident replay, not by unit mocks, and is
+# excluded from the per-file coverage threshold.
+coveragePathIgnorePatterns = ["dist/**/*", "src/__tests__/**/*", "src/workers/whisper-worker.ts", "src/utils/whisper-worker-runner.ts"]

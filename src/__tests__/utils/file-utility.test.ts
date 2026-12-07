@@ -1,8 +1,11 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { loadMarkdownDirectory } from '../../utils/file-utility.js';
+import { loadMarkdownDirectory, loadSkillMarkdown } from '../../utils/file-utility.js';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const EXPECTED_MOCK_FILE_COUNT = 2;
 const EXPECTED_SINGLE_FILE_COUNT = 1;
 
@@ -24,6 +27,40 @@ describe('file-utility loadMarkdownDirectory: filesystem reading', () => {
     const transcriber = results.find((element) => element.data.name === 'transcriber');
     expect(transcriber).toBeDefined();
     expect(transcriber?.data.mode).toBe('subagent');
+  });
+});
+
+describe('file-utility loadSkillMarkdown: bundled skill loading', () => {
+  test('loads the bundled audio-video-transcription skill with its absolute path', () => {
+    const skill = loadSkillMarkdown('audio-video-transcription');
+
+    expect(skill?.name).toBe('audio-video-transcription');
+    expect(skill?.description).toContain('transcriber');
+    expect(skill?.body).toContain('subagent');
+    expect(skill?.absolutePath).toBe(path.join(__dirname, '..', '..', 'skills', 'audio-video-transcription', 'SKILL.md'));
+  });
+
+  test('returns undefined for a missing skill directory', () => {
+    expect(loadSkillMarkdown('missing-skill')).toBeUndefined();
+  });
+
+  test('skips unparseable skill files with a warning', () => {
+    const readFileSpy = spyOn(fs, 'readFileSync').mockImplementation((() => {
+      return '---\nname: [unclosed\n---\nBad skill content';
+    }) as unknown as typeof fs.readFileSync);
+    const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      const skill = loadSkillMarkdown('broken-skill');
+      expect(skill).toBeUndefined();
+      expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining('[whisper2opencode] Skipping unparseable skill markdown file SKILL.md for skill broken-skill:'),
+        expect.any(String),
+      );
+    } finally {
+      readFileSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 });
 

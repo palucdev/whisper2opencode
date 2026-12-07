@@ -9,7 +9,11 @@ export const mockWhisperState = {
   },
 };
 
-const mockWhisperFactory = (options: { print: (text: string) => void; printErr: (text: string) => void }) =>
+// The shared mock whisper.cpp factory. It is registered as the 'whisper.cpp' module mock and also
+// injected directly through the TranscribeOptions.whisperFactory override seam by basic-path tests:
+// mock.module does not propagate into worker threads, so tests that must exercise the real session
+// and formatting code pass this factory to keep transcription on the in-process path.
+export const mockWhisperFactory = (options: { print: (text: string) => void; printErr: (text: string) => void }) =>
   Promise.resolve({
     FS_createDataFile: () => {},
     init: () => !mockWhisperState.failInit,

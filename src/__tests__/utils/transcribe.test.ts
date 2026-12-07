@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import '../mock-ffmpeg.js';
 import '../mock-whisper.js';
-import { mockWhisperState } from '../mock-whisper.js';
+import { mockWhisperFactory, mockWhisperState } from '../mock-whisper.js';
 
 import type { WhisperFactory } from '../../types/whisper-types.js';
 import { MAX_TRANSCRIPTION_CACHE_SIZE, clearTranscriptionCache, loadWhisperFactory, transcribeAudioFile } from '../../utils/transcribe.js';
@@ -62,8 +62,16 @@ describe('loadWhisperFactory', () => {
 });
 
 describe('transcribeAudioFile', () => {
+  // Basic-path tests inject the shared mock factory through the whisperFactory override seam so
+  // inference stays on the in-process path: mock.module('whisper.cpp') does not propagate into the
+  // worker thread, and these tests must keep exercising the real session and formatting code.
   test('returns metadata and timestamped words for audio files', async () => {
-    const output = await transcribeAudioFile({ filePath: MOCK_AUDIO_PATH, language: 'en', modelPath: MOCK_MODEL_PATH });
+    const output = await transcribeAudioFile({
+      filePath: MOCK_AUDIO_PATH,
+      language: 'en',
+      modelPath: MOCK_MODEL_PATH,
+      whisperFactory: mockWhisperFactory,
+    });
 
     expect(output).toContain('Filename: mock-audio.wav');
     expect(output).toContain('File type: audio/wav');
@@ -73,7 +81,12 @@ describe('transcribeAudioFile', () => {
   });
 
   test('isolates audio from video files', async () => {
-    const output = await transcribeAudioFile({ filePath: MOCK_VIDEO_PATH, language: 'en', modelPath: MOCK_MODEL_PATH });
+    const output = await transcribeAudioFile({
+      filePath: MOCK_VIDEO_PATH,
+      language: 'en',
+      modelPath: MOCK_MODEL_PATH,
+      whisperFactory: mockWhisperFactory,
+    });
 
     expect(output).toContain('File type: video/mp4');
     expect(output).toContain('fellow');
@@ -84,7 +97,9 @@ describe('transcribeAudioFile', () => {
     fs.copyFileSync(MOCK_AUDIO_PATH, failInitAudio);
     mockWhisperState.failInit = true;
     try {
-      await expect(transcribeAudioFile({ filePath: failInitAudio, modelPath: MOCK_MODEL_PATH })).rejects.toThrow(/failed to initialize model/);
+      await expect(transcribeAudioFile({ filePath: failInitAudio, modelPath: MOCK_MODEL_PATH, whisperFactory: mockWhisperFactory })).rejects.toThrow(
+        /failed to initialize model/,
+      );
     } finally {
       mockWhisperState.failInit = false;
     }
@@ -93,9 +108,9 @@ describe('transcribeAudioFile', () => {
     fs.copyFileSync(MOCK_AUDIO_PATH, failExecutionAudio);
     mockWhisperState.failFullDefault = true;
     try {
-      await expect(transcribeAudioFile({ filePath: failExecutionAudio, modelPath: MOCK_MODEL_PATH })).rejects.toThrow(
-        /transcription failed with code 1/,
-      );
+      await expect(
+        transcribeAudioFile({ filePath: failExecutionAudio, modelPath: MOCK_MODEL_PATH, whisperFactory: mockWhisperFactory }),
+      ).rejects.toThrow(/transcription failed with code 1/);
     } finally {
       mockWhisperState.failFullDefault = false;
     }

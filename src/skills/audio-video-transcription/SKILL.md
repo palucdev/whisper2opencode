@@ -26,15 +26,17 @@ This skill enables any main agent or workflow orchestrator to perform local audi
 ## Core Orchestration Principles
 
 1. **Always Delegate to `transcriber` Subagents**:
-   - Use the `Task` tool with `subagent_type: "transcriber"` whenever an audio or video recording needs to be transcribed or analyzed.
-   - The `transcribe` tool is restricted exclusively to the `transcriber` subagent (raw word-level timestamp output can be thousands of lines per recording and would bloat the main agent's context window). Never use `read` or `bash` to inspect raw binary audio/video files.
+   - Launch the `transcriber` subagent via the `subagent` tool (agent ID `transcriber`) whenever an audio or video recording needs to be transcribed or analyzed.
+   - The `transcribe` tool is restricted exclusively to the `transcriber` subagent (raw word-level timestamp output can be thousands of lines per recording and would bloat the main agent's context window). Never use `read` or the shell tool to inspect raw binary audio/video files.
 2. **One File Per `transcriber` Subagent**:
    - Each `transcriber` subagent is specialized to process **one** media file in a single pass.
 3. **Parallel Fan-Out for Multiple Media Files**:
-   - When a task involves multiple audio or video files, launch multiple `transcriber` subagent `Task` calls **in parallel within a single message** (one subagent per file).
+   - When a task involves multiple audio or video files, launch multiple `transcriber` subagent `subagent` tool calls **in parallel within a single message** (one subagent per file).
    - Once all subagents return their structured reports, synthesize or compare the findings in the main orchestrator.
 4. **Single-Pass Requirements Gathering**:
    - Include all analytical questions, target keywords/phrases to count, timestamp lookup requests, and `.txt` saving instructions in the initial prompt to the `transcriber` subagent so it can fulfill everything from a single transcription pass.
+5. **Exclusive 4-Tool Scope**:
+   - The `transcriber` subagent has exactly four tools — `transcribe`, `convert_audio`, `save_transcription`, `download_whisper_cpp` — and may use only these; every other action is denied for it. Do not assign it side work that would require `read`, `write`, `glob`, `grep`, shell, web tools, or nested `subagent` calls, and do not expect it to inspect files or verify paths itself. Resolve the media path in the orchestrator and pass the confirmed `filePath` in the subagent prompt.
 
 ---
 
@@ -74,10 +76,10 @@ Before invoking the subagent(s), extract the following from the user's request o
 
 ### Step 2: Delegate to `transcriber` Subagent(s)
 
-Invoke the `Task` tool with `subagent_type: "transcriber"`.
+Launch a `transcriber` subagent with the `subagent` tool (agent ID `transcriber`).
 
-- **Single file**: Send 1 `Task` tool call.
-- **Multiple files**: Send N `Task` tool calls in **one message** (1 per file) for concurrent execution.
+- **Single file**: Send 1 `subagent` tool call.
+- **Multiple files**: Send N `subagent` tool calls in **one message** (1 per file) for concurrent execution.
 
 #### Subagent Prompt Template
 
@@ -96,7 +98,7 @@ Transcribe and analyze the following media file:
 
 ### Step 3: Process and Synthesize Subagent Results
 
-Each `transcriber` subagent returns a structured markdown report containing:
+Each `transcriber` subagent runs as a background child session and returns a structured markdown report when it goes idle, containing:
 - **File Metadata**: Filename, file type (`audio/*` or `video/*`), soundtrack duration, and saved `.txt` path (if requested).
 - **Transcription**: Reconstructed coherent sentences/passages of the spoken audio, accompanied by a hint to check the saved transcription `.txt` file for full word-level timestamp details (`[HH:MM:SS.mmm --> HH:MM:SS.mmm] word` per row).
 - **Analysis**: Summary and direct answers to the orchestrator's prompt, including word/phrase occurrence counts and exact timestamps.
@@ -106,17 +108,19 @@ Each `transcriber` subagent returns a structured markdown report containing:
 - For **direct user queries**: Present a clear, concise answer incorporating the subagent's transcription, timestamps, and saved file location.
 - For **multi-file or workflow orchestration** (e.g., research gathering, bug analysis from screen recordings, meeting synthesis, specification discovery): Cross-reference findings across all subagent reports and integrate the evidence (with file names and timestamps) into your workflow artifacts.
 
-### Step 4: Follow-Up Questions (Session Reuse)
+### Step 4: Follow-Up Questions
 
 If follow-up questions arise about a media file that was already transcribed in the current session:
 1. Check if the answer is already present in the `transcriber` subagent's returned report.
-2. If deeper inspection of word-level timestamps is needed, **resume the existing subagent session** by passing its `task_id` to the `Task` tool (`subagent_type: "transcriber"`, `task_id: "<previous_task_id>"`) so it can query its existing in-context transcript without running `transcribe` a second time.
+2. If deeper inspection of word-level timestamps is needed, **read the saved `.txt` transcript file** (the on-disk contract guaranteed by `save_transcription`: `---` frontmatter with `source_file` and `duration`, followed by `[HH:MM:SS.mmm --> HH:MM:SS.mmm] word` rows) instead of re-delegating the transcription work.
+3. To minimize follow-ups, include all anticipated analytical questions, keyword counts, and timestamp lookups in the initial subagent prompt (single-pass principle).
 
 ---
 
 ## Error Handling
 
 - **Missing whisper.cpp or Speech Model**: If transcription fails because `whisper.cpp` is missing or the model cannot be downloaded, use the `download_whisper_cpp` tool to automatically install `whisper.cpp` via bun and cache the required GGML model.
+- **Server Restart / Tool Aborted**: If the `transcriber` subagent reports an aborted or interrupted `transcribe` call (e.g. a server-restart notice or `Tool execution interrupted`), expect — and accept — bounded behavior: at most 2 retries per (file, model), a fallback to a smaller model (e.g. `tiny.en`) for audio longer than ~60s, and an honest report of elapsed time and attempts. Do not re-delegate the same file to a new subagent or otherwise multiply the workload; transcription already runs on a background worker thread, so long files legitimately take minutes and a quiet tool call is normal progress.
 - **Missing or Empty File**: If the subagent reports that the file does not exist or is empty, use `glob` to locate the correct media file path in the workspace or ask the user to verify the path.
 - **Video Without Audio Stream**: If the subagent reports that a video container has no audio track (silent screen recording), inform the user that no spoken audio stream exists in the container.
 - **Output File Already Exists**: `save_transcription` refuses to overwrite existing `.txt` files. If saving fails because the target `.txt` file already exists, instruct the subagent (or ask the user) to use a new non-conflicting `.txt` filename.

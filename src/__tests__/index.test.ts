@@ -1,58 +1,78 @@
 import { describe, expect, spyOn, test } from 'bun:test';
-import type { Config } from '@opencode-ai/plugin';
+import type { Plugin } from '@opencode/plugin';
 
-import * as agentsConfig from '../configuration/agents-config.js';
-import * as commandsConfig from '../configuration/commands-config.js';
-import * as skillsConfig from '../configuration/skills-config.js';
 import WhisperPlugin from '../index.js';
-import { convert_audio } from '../tools/convert-audio.js';
-import { download_whisper_cpp } from '../tools/download-whisper-cpp.js';
-import { save_transcription } from '../tools/save-transcription.js';
-import { transcribe } from '../tools/transcribe.js';
-import type { OpenCodeConfig } from '../types/opencode-types.js';
+import type { PermissionEvaluationEvent } from '../types/plugin-types.js';
 import * as transcribeModule from '../utils/transcribe.js';
+import type { CreatePluginContextOptions, PluginContextRecording } from './plugin-context.js';
+import { createTestPluginContext } from './plugin-context.js';
+
+const createEvaluation = (agent: string): PermissionEvaluationEvent =>
+  ({ sessionID: 'session', action: 'transcribe', agent, resources: [], effect: 'allow' }) as unknown as PermissionEvaluationEvent;
+
+const setupPlugin = async (options?: CreatePluginContextOptions): Promise<{ recording: PluginContextRecording; cleanup: unknown }> => {
+  const consoleLogSpy = spyOn(console, 'log').mockImplementation(() => {});
+  const context = createTestPluginContext(options);
+  try {
+    const cleanup = await WhisperPlugin.setup(context as unknown as Plugin.Context);
+    return { recording: context.recording, cleanup };
+  } finally {
+    consoleLogSpy.mockRestore();
+  }
+};
 
 describe('WhisperPlugin', () => {
-  test('registers tools and lifecycle hooks', async () => {
-    const plugin = await WhisperPlugin();
-
-    expect(plugin.tool?.transcribe).toBe(transcribe);
-    expect(plugin.tool?.convert_audio).toBe(convert_audio);
-    expect(plugin.tool?.save_transcription).toBe(save_transcription);
-    expect(plugin.tool?.download_whisper_cpp).toBe(download_whisper_cpp);
-    expect(plugin.tool?.download_whisper).toBeUndefined();
-    expect(typeof plugin.config).toBe('function');
-    expect(typeof plugin.dispose).toBe('function');
+  test('defines the whisper2opencode plugin with a stable id', () => {
+    expect(WhisperPlugin.id).toBe('whisper2opencode');
+    expect(typeof WhisperPlugin.setup).toBe('function');
   });
 
-  test('config hook installs skills, commands, and agents', async () => {
-    const skillsSpy = spyOn(skillsConfig, 'configureSkills').mockImplementation(() => {});
-    const commandsSpy = spyOn(commandsConfig, 'configureCommands').mockImplementation(() => {});
-    const agentsSpy = spyOn(agentsConfig, 'configureAgents').mockImplementation(() => {});
-    const consoleLogSpy = spyOn(console, 'log').mockImplementation(() => {});
+  test('setup registers tools, the transcriber agent, the transcribe command, and the transcription skill', async () => {
+    const { recording, cleanup } = await setupPlugin();
 
-    try {
-      const plugin = await WhisperPlugin();
-      const inputConfig: OpenCodeConfig = { agent: {}, command: {}, skills: {} };
+    expect(recording.tools.map((tool) => tool.name)).toEqual(['transcribe', 'convert_audio', 'save_transcription', 'download_whisper_cpp']);
 
-      await plugin.config!(inputConfig as unknown as Config);
+    const agent = recording.agents.get('transcriber');
+    expect(agent?.mode).toBe('subagent');
+    expect(agent?.permissions).toContainEqual({ action: 'shell', resource: '*', effect: 'deny' });
+    expect(agent?.permissions).toContainEqual({ action: 'execute', resource: '*', effect: 'deny' });
+    expect(agent?.permissions?.some((rule) => rule.action === 'bash')).toBe(false);
 
-      expect(skillsSpy).toHaveBeenCalledWith(inputConfig);
-      expect(commandsSpy).toHaveBeenCalledWith(inputConfig);
-      expect(agentsSpy).toHaveBeenCalledWith(inputConfig);
-    } finally {
-      skillsSpy.mockRestore();
-      commandsSpy.mockRestore();
-      agentsSpy.mockRestore();
-      consoleLogSpy.mockRestore();
-    }
+    expect(recording.commands.map((command) => command.name)).toEqual(['transcribe']);
+
+    const skill = recording.skills.get('audio-video-transcription');
+    expect(skill?.description).toContain('transcriber');
+    expect(skill?.path).toContain('SKILL.md');
+
+    expect(typeof cleanup).toBe('function');
   });
 
-  test('disposes cleanly and clears transcription cache', async () => {
+  test('setup enforces the transcribe restriction via the permission evaluate hook', async () => {
+    const { recording } = await setupPlugin();
+
+    expect(recording.permissionHooks).toHaveLength(1);
+    const restrictedEvent = createEvaluation('build');
+    await recording.permissionHooks[0]?.(restrictedEvent);
+    expect(restrictedEvent.effect).toBe('deny');
+
+    const transcriberEvent = createEvaluation('transcriber');
+    await recording.permissionHooks[0]?.(transcriberEvent);
+    expect(transcriberEvent.effect).toBe('allow');
+  });
+
+  test('setup skips the restriction when restrictTranscribeTool is disabled', async () => {
+    const { recording } = await setupPlugin({ pluginOptions: { restrictTranscribeTool: false } });
+
+    expect(recording.permissionHooks).toHaveLength(0);
+  });
+
+  test('the returned cleanup clears the transcription cache', async () => {
     const clearCacheSpy = spyOn(transcribeModule, 'clearTranscriptionCache');
+
     try {
-      const plugin = await WhisperPlugin();
-      await expect(plugin.dispose?.()).resolves.toBeUndefined();
+      const { cleanup } = await setupPlugin();
+      (cleanup as () => void)?.();
+
       expect(clearCacheSpy).toHaveBeenCalledTimes(1);
     } finally {
       clearCacheSpy.mockRestore();
