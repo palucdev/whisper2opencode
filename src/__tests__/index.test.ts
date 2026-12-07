@@ -35,6 +35,7 @@ describe('WhisperPlugin', () => {
     const agent = recording.agents.get('transcriber');
     expect(agent?.mode).toBe('subagent');
     expect(agent?.permissions).toContainEqual({ action: 'shell', resource: '*', effect: 'deny' });
+    expect(agent?.permissions).toContainEqual({ action: 'execute', resource: '*', effect: 'deny' });
     expect(agent?.permissions?.some((rule) => rule.action === 'bash')).toBe(false);
 
     expect(recording.commands.map((command) => command.name)).toEqual(['transcribe']);

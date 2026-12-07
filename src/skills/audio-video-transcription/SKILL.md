@@ -35,6 +35,8 @@ This skill enables any main agent or workflow orchestrator to perform local audi
    - Once all subagents return their structured reports, synthesize or compare the findings in the main orchestrator.
 4. **Single-Pass Requirements Gathering**:
    - Include all analytical questions, target keywords/phrases to count, timestamp lookup requests, and `.txt` saving instructions in the initial prompt to the `transcriber` subagent so it can fulfill everything from a single transcription pass.
+5. **Exclusive 4-Tool Scope**:
+   - The `transcriber` subagent has exactly four tools — `transcribe`, `convert_audio`, `save_transcription`, `download_whisper_cpp` — and may use only these; every other action is denied for it. Do not assign it side work that would require `read`, `write`, `glob`, `grep`, shell, web tools, or nested `subagent` calls, and do not expect it to inspect files or verify paths itself. Resolve the media path in the orchestrator and pass the confirmed `filePath` in the subagent prompt.
 
 ---
 
@@ -118,6 +120,7 @@ If follow-up questions arise about a media file that was already transcribed in 
 ## Error Handling
 
 - **Missing whisper.cpp or Speech Model**: If transcription fails because `whisper.cpp` is missing or the model cannot be downloaded, use the `download_whisper_cpp` tool to automatically install `whisper.cpp` via bun and cache the required GGML model.
+- **Server Restart / Tool Aborted**: If the `transcriber` subagent reports an aborted or interrupted `transcribe` call (e.g. a server-restart notice or `Tool execution interrupted`), expect — and accept — bounded behavior: at most 2 retries per (file, model), a fallback to a smaller model (e.g. `tiny.en`) for audio longer than ~60s, and an honest report of elapsed time and attempts. Do not re-delegate the same file to a new subagent or otherwise multiply the workload; transcription already runs on a background worker thread, so long files legitimately take minutes and a quiet tool call is normal progress.
 - **Missing or Empty File**: If the subagent reports that the file does not exist or is empty, use `glob` to locate the correct media file path in the workspace or ask the user to verify the path.
 - **Video Without Audio Stream**: If the subagent reports that a video container has no audio track (silent screen recording), inform the user that no spoken audio stream exists in the container.
 - **Output File Already Exists**: `save_transcription` refuses to overwrite existing `.txt` files. If saving fails because the target `.txt` file already exists, instruct the subagent (or ask the user) to use a new non-conflicting `.txt` filename.

@@ -29,6 +29,17 @@ describe('registerAgents', () => {
     expect(permissions).toContainEqual({ action: 'edit', resource: '*', effect: 'deny' });
   });
 
+  test('bans Code Mode for the transcriber', async () => {
+    const context = createTestPluginContext();
+    await registerAgents(context);
+
+    const permissions = context.recording.agents.get('transcriber')?.permissions ?? [];
+    expect(permissions).toContainEqual({ action: 'execute', resource: '*', effect: 'deny' });
+    // An execute deny surfaces Code-Mode-only built-ins as direct tools; close them off as well.
+    expect(permissions).toContainEqual({ action: 'generate_image', resource: '*', effect: 'deny' });
+    expect(permissions).toContainEqual({ action: 'browser', resource: '*', effect: 'deny' });
+  });
+
   test('never overwrites a user-configured agent', async () => {
     const context = createTestPluginContext();
     const customAgent: Agent.Info = { ...Agent.Info.default(Agent.ID.make('transcriber')), system: 'custom agent prompt' };

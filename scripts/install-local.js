@@ -12,7 +12,7 @@ const JSON_CONFIG_FILENAME = 'opencode.json';
 const CONFIG_CANDIDATES = [JSONC_CONFIG_FILENAME, JSON_CONFIG_FILENAME];
 const JSON_STRINGIFY_INDENT = 2;
 
-const stripJsoncComments = (raw: string): string =>
+const stripJsoncComments = (raw) =>
   raw
     .split('\n')
     .map((line) => {
